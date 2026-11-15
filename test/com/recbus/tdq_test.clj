@@ -6,9 +6,7 @@
 
 ;;; Fixtures
 
-(def ^:dynamic *db*
-  "An empty with-db database value, bound by `with-db-fixture`."
-  nil)
+(def ^{:dynamic true :doc "An empty with-db database value, bound by `with-db-fixture`."} *db*)
 
 (defn- with-db-fixture
   "Create an ephemeral in-memory Datomic Local database and bind a with-db

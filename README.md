@@ -113,7 +113,8 @@ ptx-fn needs no knowledge of `ptx`.
 The speculative database contains entity ids, not tempids, so a ptx-fn that
 reads the database needs the speculative entity ids of entities created by
 earlier ptxs. The author of the tx-data, who knows which arguments are tempids,
-marks them at the call site as `[:db/id "tempid"]`:
+writes them at the call site as *lrtids* (lookup-ref tempids),
+`[:db/id "tempid"]`:
 
 ```clojure
 (def ptx0 #{{:db/id "order"
@@ -125,20 +126,20 @@ marks them at the call site as `[:db/id "tempid"]`:
 (d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})
 ```
 
-Before calling the ptx-fn, `ptx` replaces each mark with the speculative entity
+Before calling the ptx-fn, `ptx` replaces each lrtid with the speculative entity
 id of its tempid, so `enumerate-lines` receives entity ids it can query with.
 The rules:
 
-* A mark is a two-element vector whose first element is `:db/id` and whose
+* An lrtid is a two-element vector whose first element is `:db/id` and whose
   second element is a string. Other values, including bare tempid strings,
   `[:db/id :some/attr]` (e.g. in a pull pattern) and `:db/id` entries of map
   arguments, are left alone.
-* Marks are resolved anywhere in the arguments of a ptx-fn invocation, however
+* lrtids are resolved anywhere in the arguments of a ptx-fn invocation, however
   deeply nested, including in invocations emitted by other ptx-fns.
-* A mark whose tempid was not used by an earlier ptx resolves to the bare
+* An lrtid whose tempid was not used by an earlier ptx resolves to the bare
   tempid. (Sibling elements of the same ptx cannot see each other.)
-* Marks are only resolved in ptx-fn arguments. Datomic has no meaning for
-  `[:db/id …]`, so a mark in literal tx-data is rejected.
+* lrtids are only resolved in ptx-fn arguments. Datomic has no meaning for
+  `[:db/id …]`, so an lrtid in literal tx-data is rejected.
 
 #### Speculative entity ids in ptx-fn output
 
@@ -148,8 +149,8 @@ handles this automatically: every speculative entity id of a *new* entity in a
 ptx-fn's output is replaced with its tempid. So when `enumerate-lines` above
 emits the entity ids it received, the result is `[:db/add "l0" …]`.
 
-The replacement walks the output without regard to its structure. That is
-almost always safe: a speculative entity id is only meaningful where an entity
+The replacement walks all tx-data, literal tx-data included, without regard to
+its structure. That is almost always safe: a speculative entity id is only meaningful where an entity
 is expected, and in any other position a coincidental match would turn a number
 into a tempid string, which Datomic rejects wherever the schema types the value.
 The exception is untyped data, such as the arguments of a classic tx-fn invoked
@@ -180,7 +181,7 @@ argument to `|` that is not a set. Its data contains:
 * A list (or other seq) with a qualified symbol in function position is always
   treated as a ptx-fn invocation, evaluated by `ptx` against the speculative
   database. To have Datomic call a tx-fn instead (against the original
-  database, without mark resolution), write the invocation as a vector.
+  database, without lrtid resolution), write the invocation as a vector.
 * A ptx-fn can only refer to a new entity from an earlier ptx if that entity has
   a tempid. Entities created by maps without a `:db/id` (including nested
   component maps) have none, so emitting their speculative entity ids fails with
@@ -198,38 +199,47 @@ clojure -X:test:test-runner
 
 MIT. See [LICENSE](LICENSE).
 
+## Design Note: Replay vs. Sequential Application
+
+The tx-data produced by `|` is committed as a single transaction against the
+original database, so each ptx should be evaluated with exactly the semantics of
+that transaction. The author considered two approaches:
+
+* **Sequential application:** each ptx is applied speculatively to the database
+  resulting from the previous ptx.
+* **Replay:** each ptx is applied speculatively, together with all preceding
+  ptxs, to the original database.
+
+With sequential application:
+
+* **Tempids don't carry over.** A tempid in a later ptx names a new entity
+  unless it is rewritten to the entity id assigned in an earlier step. Those
+  speculative entity ids aren't valid in the committed transaction, so they must
+  in turn be rewritten back to tempids. Both rewrites apply to all tx-data,
+  which means interpreting maps, nesting, upserts and reverse refs.
+* **Semantics differ from the committed transaction.** For example, a `:db/cas`
+  is checked against the previous step instead of the original database, and
+  conflicting assertions from different ptxs silently overwrite each other
+  instead of conflicting. A sequence could succeed speculatively and then fail,
+  or behave differently, when committed.
+
+With replay:
+
+* **Tempids unify natively.** Literal tx-data never needs rewriting. Only the
+  speculative entity ids emitted by ptx-fns must be mapped back to tempids (see
+  [Speculative entity ids in ptx-fn output](#speculative-entity-ids-in-ptx-fn-output)).
+* **Every step has the semantics of the committed transaction** (`:db/cas`,
+  conflicts, upserts), so Datomic, not `ptx`, defines them.
+* **A failure is attributed to the ptx that caused it:** the first replay that
+  includes its tx-data.
+
+The cost of replay is its weight: the tx-data of the first ptx is applied in
+every replay, that of the second in every replay but the first, and so on, so
+the work grows quadratically with the number of ptxs (see
+[Limitations](#limitations)). For the handful of ptxs in a typical transaction,
+that is a small price for avoiding the bookkeeping and divergent semantics of
+sequential application.
+
 
 
 ## Developer Notes
-(comment ["Decision Tree"
-          ["Composition of partial transactions..."
-           ["...implies tempid unification across partials..."
-            ["...which requires arbitrary tx-fn re-writing..."
-             ["...which requires data available only in the context..."
-              ["...which amortizes a path to recursive partials."]]]]]])
-
-(comment [["Goals:"
-           ["Construct derivative transaction deltas (tx-data) that are functions of previously proposed tx-data and the current database."
-            "Allow complex tx-data functions to be decomposed and recomposed."
-            "Preserve the semantic model of existing transactions: monoidal accretion with applicative expansion of tx-data deltas."]]
-          ["Anti-Goals:"
-           ["* generalized (Turing Complete?) DSL for constructing datoms."
-            "* detect & \"correct\" conflicting facts in a single transaction (leave that to transactor)."
-            ["* improve transaction performance by pre-resolving transaction functions to primitive tx-data..."
-             "...but it is a nice side-effect and could play very nicely with hints."]]]
-          ["Semantic Preservation Restrictions: "
-           ["a partial transaction is a collection of tx-data elements."
-            "a partial transaction supports all Datomic tx-data (:db/add et al)."
-            "a partial transaction is composed of either primitive Datomic assertions or expressions that evaluate to primitives."
-            "sibling partials are evaluated independently."
-            "sibling partial expressions have (read-only) access to the same with-db database."
-            "partial transactions can only accrete elements onto their containing tx-data."]]
-          ["Processing Model extension: recursively nested scopes."
-           ["expressions produce proposed datoms."
-            "partial transactions support functions whose first parameter is a context that includes the cumulatively accreted speculative database of its ancestors (and a tempid cross-reference map)."
-            "an expression in a child scope has read access to the cumulative datoms proposed by ancestor scopes."
-            "an expression cannot modify the contents of ancestor scopes."]]
-          ["Restrictions:"
-           ["Partial transactions must be ordered topologically by dependency."
-            "Traditional transaction functions must be wrapped to forward-resolve tempid arguments."
-            "The ptx evaluation environment is opt-in and must be entered by tx-data that invokes the `st.datomic.ptx/|` tx-fn with partial transaction (ptx) varargs."]]])

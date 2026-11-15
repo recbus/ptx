@@ -6,9 +6,7 @@
             [matcher-combinators.test]
             [matcher-combinators.matchers :as m]))
 
-(def ^:dynamic *db*
-  "An empty with-db database value, bound by `with-db-fixture`."
-  nil)
+(def ^{:dynamic true :doc "An empty with-db database value, bound by `with-db-fixture`."} *db*)
 
 (defn- with-db-fixture
   "Create an ephemeral in-memory Datomic Local database and bind a with-db
@@ -171,28 +169,28 @@
                    :cause #"ptx-fn com.recbus.ptx-test/no-such-fn was not resolved"}
                   (failure db #{(list `no-such-fn)}))))))
 
-(deftest tempid-marks
+(deftest lrtids
   (let [db (test-db)
         ptx0 #{{:db/id "o" :order/id 1000}}]
-    (testing "ptx-fns are called with the speculative database and marks resolved to speculative eids"
+    (testing "ptx-fns are called with the speculative database and lrtids resolved to speculative eids"
       (sut/| db ptx0 #{(list `capture-args [:db/id "o"])})
       (let [{db' :db [o] :args} @captured]
         (is (int? o))
         (is (= {:order/id 1000} (d/pull db' [:order/id] o)))))
-    (testing "marks are resolved anywhere in the arguments"
+    (testing "lrtids are resolved anywhere in the arguments"
       (sut/| db ptx0 #{(list `capture-args {:k [[:db/id "o"]]})})
       (is (int? (get-in @captured [:args 0 :k 0]))))
-    (testing "marks of tempids unknown to earlier ptxs resolve to the bare tempid"
+    (testing "lrtids of tempids unknown to earlier ptxs resolve to the bare tempid"
       (sut/| db ptx0 #{(list `capture-args [:db/id "new"])})
       (is (= ["new"] (:args @captured))))
-    (testing "only marks are resolved: bare tempids, map entries and non-string marks are left alone"
+    (testing "only lrtids are resolved: bare tempids, map entries and non-string look-alikes are left alone"
       (let [args ["o" {:db/id "o"} [:db/id :order/id] [:order/id 0]]]
         (sut/| db ptx0 #{(apply list `capture-args args)})
         (is (= args (:args @captured)))))
-    (testing "marks are resolved in the arguments of nested invocations"
+    (testing "lrtids are resolved in the arguments of nested invocations"
       (sut/| db ptx0 #{(list `f0 [(list `capture-args [:db/id "o"])])})
       (is (int? (get-in @captured [:args 0]))))
-    (testing "marks are not resolved in literal tx-data, where Datomic rejects them"
+    (testing "lrtids are not resolved in literal tx-data, where Datomic rejects them"
       (is (match? {:data {::sut/ptx-index 1} :cause #"Unable to resolve entity: :db/id"}
                   (failure db ptx0 #{[:db/add [:db/id "o"] :order/description "x"]}))))))
 

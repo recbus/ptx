@@ -26,8 +26,8 @@
 
   A ptx-fn has the same signature as a classic Datomic tx-fn, `(f db & args)`,
   where `db` is the speculative database.  Arguments that refer to tempids of
-  earlier ptxs are marked at the call site as `[:db/id \"tempid\"]` and are
-  resolved to speculative entity ids before the ptx-fn is called.
+  earlier ptxs are written at the call site as lrtids, `[:db/id \"tempid\"]`,
+  and are resolved to speculative entity ids before the ptx-fn is called.
 
   Collectively, the tx-data from the evaluation of a sequence of ptxs is
   collected into a single tx-data result which can then be properly transacted."
@@ -35,13 +35,12 @@
             [datomic.client.api :as d]))
 
 (defn- invocation?
-  "Is `x` a ptx-fn invocation: a list (or other seq, e.g. the lazy seqs produced
-  by the Datomic Cloud tx processor) with a qualified symbol in function position?"
+  "Is `x` a tx-fn or ptx-fn invocation in list form?"
   [x]
   (and (seq? x) (qualified-symbol? (first x))))
 
-(defn- mark?
-  "Is `x` a tempid mark: a two-element vector `[:db/id \"tempid\"]`?  Map entries
+(defn- lrtid?
+  "Is `x` an lrtid: a two-element vector `[:db/id \"tempid\"]`?  Map entries
   are excluded so that map arguments containing a `:db/id` are left alone, and
   only strings qualify so that, e.g., pull patterns are left alone."
   [x]
@@ -51,36 +50,37 @@
        (= :db/id (first x))
        (string? (second x))))
 
-(defn- resolve-marks
-  "Replace every tempid mark in `args` with the speculative entity id of its
-  tempid, or with the bare tempid if no earlier ptx used it."
+(defn- resolve-lrtids
+  "Replace every lrtid in `args` with the speculative entity id of its tempid,
+  or with the bare tempid if no earlier ptx used it."
   [tempids args]
-  (walk/postwalk (fn [x] (if (mark? x) (let [tempid (second x)] (get tempids tempid tempid)) x))
+  (walk/postwalk (fn [x] (if (lrtid? x) (let [tempid (second x)] (get tempids tempid tempid)) x))
                  args))
 
-(declare expand)
+(declare evaluate-form)
 
 (defn- invoke
-  "Call the ptx-fn of `expression` with the speculative database of `state` and
-  the expression's arguments (marks resolved), and recursively expand the ptx it
-  returns."
+  "Call the tx-fn or ptx-fn of `expression` with the speculative database of
+  `state` and the expression's arguments (with lrtids resolved), recursively.
+  Return the resulting tx-data."
   [{:keys [db tempids] :as state} [op & args :as expression]]
   (let [f (or (requiring-resolve op)
               (throw (ex-info (format "The ptx-fn %s was not resolved." op)
                               {::expression expression})))]
-    (into [] (mapcat (partial expand state)) (apply f db (resolve-marks tempids args)))))
+    (into [] (mapcat (partial evaluate-form state)) (apply f db (resolve-lrtids tempids args)))))
 
-(defn- expand
-  "Expand the ptx element `x` into tx-data.  ptx-fn invocations are evaluated;
-  every other element passes through unchanged for Datomic to interpret."
+(defn- evaluate-form
+  "Return the tx-data of the ptx element `x`: the (recursively evaluated) output
+  of a ptx-fn invocation, or `x` itself for Datomic to interpret."
   [state x]
   (if (invocation? x) (invoke state x) [x]))
 
 (defn- unresolve-all
   "Replace every speculative eid in the tx-data `x` with its tempid.
 
-  The walk is deliberately blind to the structure of `x`: every integer is
-  checked, regardless of position.  A speculative eid is only meaningful in an
+  Speculative eids reach tx-data only through ptx-fn output, but all tx-data,
+  literal or not, is walked.  The walk is deliberately blind to the structure of
+  `x`: every integer is checked, regardless of position.  A speculative eid is only meaningful in an
   entity position, where replacing it with its tempid is exactly right.  In any
   other position a (vanishingly unlikely) collision becomes a tempid string where
   Datomic expects a non-entity value, which Datomic rejects loudly wherever the
@@ -96,16 +96,13 @@
     x
     (walk/postwalk (fn [v] (if (integer? v) (get tempid-of v v) v)) x)))
 
-(defn- expand-ptx
-  "Expand `ptx` into tx-data.  The output of each ptx-fn invocation has its
-  speculative eids mapped back to tempids; literal tx-data cannot contain
-  speculative eids and is passed through untouched."
-  [{:keys [tempid-of] :as state} ptx]
-  (into []
-        (mapcat (fn [x] (if (invocation? x)
-                          (unresolve-all tempid-of (invoke state x))
-                          [x])))
-        ptx))
+(defn- expand
+  "Return a transducer that expands ptx elements into tx-data for the
+  transaction: ptx-fns are invoked against `state`, then speculative eids are
+  mapped back to tempids."
+  [{:keys [tempid-of] :as state}]
+  (comp (mapcat (partial evaluate-form state))
+        (map (partial unresolve-all tempid-of))))
 
 (defn- existing-entity?
   "Does entity `eid` have any datoms in `db`?"
@@ -131,23 +128,34 @@
                   (cond-> {::ptx-index index} tx-data (assoc ::tx-data tx-data))
                   cause)))
 
-(defn- apply-ptxs
-  "Evaluate `ptxs` in order against `db` and return the accumulated tx-data.  Each
-  ptx is evaluated against `db` with the tx-data of all preceding ptxs applied as
-  a single (speculative) transaction."
-  [db ptxs]
+(defn- enclosed
+  "Return the indexed ptx `[index ptx]`; throw if `ptx` is not enclosed in a set."
+  [[index ptx :as indexed]]
+  (if (set? ptx)
+    indexed
+    (fail index nil (ex-info "ptx-data must be enclosed in a set." {::ptx ptx}))))
+
+(defn- replay
+  "Return a reducing function over indexed ptxs `[index ptx]` that evaluates each
+  ptx against `db` with the tx-data of all preceding ptxs applied as a single
+  (speculative) transaction, and completes to the accumulated tx-data."
+  [db]
   (let [existing? (memoize (partial existing-entity? db))]
-    (:tx-data (reduce (fn [{:keys [tx-data] :as state} [index ptx]]
-                        (let [tx-data' (try (when-not (set? ptx)
-                                              (throw (ex-info "ptx-data must be enclosed in a set." {::ptx ptx})))
-                                            (expand-ptx state ptx)
-                                            (catch Exception e (fail index nil e)))
-                              tx-data (into tx-data tx-data')
-                              report (try (d/with db {:tx-data tx-data})
-                                          (catch Exception e (fail index tx-data' e)))]
-                          (assoc (replay-state existing? report) :tx-data tx-data)))
-                      (assoc (replay-state existing? {:db-after db :tempids {}}) :tx-data [])
-                      (map-indexed vector ptxs)))))
+    (fn
+      ([] {:db db :tempids {} :tempid-of {} :tx-data []})
+      ([{:keys [tx-data]}] tx-data)
+      ([{:keys [tx-data] :as state} [index ptx]]
+       (let [tx-data' (try (into [] (expand state) ptx)
+                           (catch Exception e (fail index nil e)))
+             tx-data (into tx-data tx-data')
+             report (try (d/with db {:tx-data tx-data})
+                         (catch Exception e (fail index tx-data' e)))]
+         (assoc (replay-state existing? report) :tx-data tx-data))))))
+
+(defn- apply-ptxs
+  "Evaluate `ptxs` in order against `db` and return the accumulated tx-data."
+  [db ptxs]
+  (transduce (comp (map-indexed vector) (map enclosed)) (replay db) ptxs))
 
 ;; The sole entry point.
 (defn |
