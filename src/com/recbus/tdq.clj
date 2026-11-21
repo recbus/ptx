@@ -8,8 +8,9 @@
 
   * `$0`     -- The `db-before` of the tx result map.
   * `$delta` -- the history of the changes: `(d/history (d/since db-after t))`,
-                where `t` is the basis of `db-before`.  This is equivalent to
-                the `tx-data` of the tx result map.
+                where `t` is the as-of point of `db-before` or, if it has none,
+                its basis.  This is equivalent to the `tx-data` of the tx
+                result map.
   * `$`      -- The `db-after` of the tx result map.
 
   Datomic resolves idents (in entity, attribute and value position) against all
@@ -148,13 +149,13 @@
 (defn- delta-db
   "The history database of the changes made by the transaction of `tx-result`."
   [{:keys [db-before db-after]}]
-  (d/history (d/since db-after (:t db-before))))
+  (d/history (d/since db-after (or (:as-of db-before) (:t db-before)))))
 
 (defn q
   "Evaluate `arg-map`, a `d/q` arg-map whose `:query` is a delta query, against
   the transaction result `tx-result` and return the result of `d/q`.  Throws on
   an invalid arg-map or query."
-  [{:keys [db-before db-after tempids] :as tx-result} arg-map]
+  [{:keys [db-before db-after tempids] :or {tempids {}} :as tx-result} arg-map]
   (when-not (map? arg-map)
     (fail "A delta query arg-map must be a map." {::arg-map arg-map}))
   (d/q (-> arg-map

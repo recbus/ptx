@@ -199,6 +199,19 @@
                                  :tdq/where [[:db/add ?e :car/color :green]]
                                  :where [[$0 ?e :car/color ?old] [?e :car/vin ?vin]]}}))))))
 
+(deftest synthetic-tx-results
+  (let [{:keys [db-before db-after]} (tx-result [[:db/add [:car/vin "V1"] :car/color :green]])
+        latest (with-tx db-after [[:db/add [:car/vin "V1"] :car/color :red]])
+        bracket {:db-before (d/as-of latest (:t db-before)) :db-after (d/as-of latest (:t db-after))}
+        v1 (eid latest [:car/vin "V1"])]
+    (testing "as-of databases bracket a historical transaction"
+      (is (= #{[v1 :blue :green]}
+             (q bracket {:query '{:find [?e ?old ?new]
+                                  :tdq/where [[:db/retract ?e :car/color ?old] [:db/add ?e :car/color ?new]]}}))))
+    (testing "without :tempids, an lrtid is unresolvable"
+      (is (match? {:message "Unresolvable tempid." :data {::sut/tempid "car"}}
+                  (failure #(sut/q bracket {:query '{:find [?e] :tdq/where [[:db/add [:db/id "car"] :car/color]]}})))))))
+
 (deftest caller-inputs
   (let [result (tx-result [[:db/add [:car/vin "V1"] :car/color :green] [:db/add [:car/vin "V2"] :car/color :red]])]
     (testing "scalar inputs"
