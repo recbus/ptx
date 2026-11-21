@@ -15,11 +15,13 @@
   Datomic resolves idents (in entity, attribute and value position) against all
   three, so most of the work is Datomic's.
 
-  `(q tx-result query)` or `(q tx-result query args)`
+  `(q tx-result arg-map)`
 
-  `query` is a Datomic query in map form with one extra key, `:tdq/where`, and
-  `args` are the values of its `:in` inputs, positionally.  tdq rewrites the
-  query and returns exactly what `d/q` returns:
+  `arg-map` is a `d/q` arg-map whose `:query` is a Datomic query in map form
+  with one extra key, `:tdq/where`, and whose `:args` are the values of its
+  `:in` inputs, positionally.  Every other key (`:timeout`, `:offset`,
+  `:limit`, ...) is passed to `d/q`.  tdq rewrites `:query` and `:args` and
+  returns exactly what `d/q` returns:
 
   * `:in` is prefixed with `$0 $delta $`: the caller's `:in` lists only its own
     (non-database) inputs.
@@ -32,16 +34,16 @@
   * `:where` is plain Datalog, passed through: unprefixed clauses run against
     `$` (`db-after`).  The rewritten `:tdq/where` clauses precede it.
   * Every other key (`:find`, `:keys`, `:with`, ...) is passed through.
-  * An lrtid, `[:db/id \"tempid\"]`, anywhere in `query` or `args` is replaced
+  * An lrtid, `[:db/id \"tempid\"]`, anywhere in `:query` or `:args` is replaced
     by the tempid's entity id.
 
   For example, the VINs and previous colors of cars whose color was retracted:
 
-      (q tx-result '{:find [?vin ?old]
-                     :tdq/where [[:db/retract ?e :car/color ?old]]
-                     :where [[?e :car/vin ?vin]]})
+      (q tx-result {:query '{:find [?vin ?old]
+                             :tdq/where [[:db/retract ?e :car/color ?old]]
+                             :where [[?e :car/vin ?vin]]}})
 
-  Anything a sugared clause cannot express is written in `:where` against
+  Anything a sugared clause cannot express should be written in `:where` against
   `$delta` explicitly, e.g. `(not [$delta ?e :car/color :red _ true])`.
   Generated variables start with `??`, which is reserved."
   (:require [clojure.string :as str]
@@ -149,9 +151,12 @@
   (d/history (d/since db-after (:t db-before))))
 
 (defn q
-  "Evaluate the delta query `query`, with positional `args`, against the
-  transaction result `tx-result` and return the result of `d/q`."
-  ([tx-result query] (q tx-result query []))
-  ([{:keys [db-before db-after tempids] :as tx-result} query args]
-   (d/q {:query (rewrite query tempids)
-         :args (into [db-before (delta-db tx-result) db-after] (resolve-lrtids tempids args))})))
+  "Evaluate `arg-map`, a `d/q` arg-map whose `:query` is a delta query, against
+  the transaction result `tx-result` and return the result of `d/q`.  Throws on
+  an invalid arg-map or query."
+  [{:keys [db-before db-after tempids] :as tx-result} arg-map]
+  (when-not (map? arg-map)
+    (fail "A delta query arg-map must be a map." {::arg-map arg-map}))
+  (d/q (-> arg-map
+           (update :query rewrite tempids)
+           (update :args #(into [db-before (delta-db tx-result) db-after] (resolve-lrtids tempids %))))))

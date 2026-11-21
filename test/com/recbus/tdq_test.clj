@@ -55,8 +55,8 @@
   "Return the result of `sut/q` as a set, for comparisons that ignore the order
   of the relation, which Datomic doesn't guarantee.  Only for queries without
   `:with`, whose results cannot contain duplicates."
-  [& args]
-  (set (apply sut/q args)))
+  [tx-result arg-map]
+  (set (sut/q tx-result arg-map)))
 
 (defn- failure
   "Call `f` and return a summary of the `ExceptionInfo` it throws, if any."
@@ -121,95 +121,100 @@
         v1 (eid db [:car/vin "V1"])
         v2 (eid db [:car/vin "V2"])]
     (testing "the result is the relation returned by Datomic"
-      (let [rows (sut/q result '{:find [?e] :tdq/where [[:db/add ?e :car/color :green]]})]
+      (let [rows (sut/q result {:query '{:find [?e] :tdq/where [[:db/add ?e :car/color :green]]}})]
         (is (= #{[v1] [v2]} (set rows)))
         (is (= 2 (count rows)))))
     (testing "... which is empty when nothing matches"
-      (is (empty? (sut/q result '{:find [?e] :tdq/where [[:db/add ?e :car/color :red]]}))))
+      (is (empty? (sut/q result {:query '{:find [?e] :tdq/where [[:db/add ?e :car/color :red]]}}))))
+    (testing "other arg-map keys are passed to d/q"
+      (is (= 1 (count (sut/q result {:query '{:find [?e] :tdq/where [[:db/add ?e :car/color :green]]} :limit 1})))))
     (testing "pull expressions (against db-after)"
       (is (= #{[{:car/vin "V1"}] [{:car/vin "V2"}]}
-             (q result '{:find [(pull ?e [:car/vin])] :tdq/where [[:db/add ?e :car/color :green]]}))))))
+             (q result {:query '{:find [(pull ?e [:car/vin])] :tdq/where [[:db/add ?e :car/color :green]]}}))))))
 
 (deftest sugared-clauses
   (let [result (tx-result [[:db/add [:car/vin "V1"] :car/color :green]])
         v1 (eid (:db-after result) [:car/vin "V1"])]
     (testing "assertions"
-      (is (= #{[v1 :green]} (q result '{:find [?e ?c] :tdq/where [[:db/add ?e :car/color ?c]]}))))
+      (is (= #{[v1 :green]} (q result {:query '{:find [?e ?c] :tdq/where [[:db/add ?e :car/color ?c]]}}))))
     (testing "retractions"
-      (is (= #{[v1 :blue]} (q result '{:find [?e ?c] :tdq/where [[:db/retract ?e :car/color ?c]]}))))
+      (is (= #{[v1 :blue]} (q result {:query '{:find [?e ?c] :tdq/where [[:db/retract ?e :car/color ?c]]}}))))
     (testing "either"
-      (is (= #{[:green] [:blue]} (q result '{:find [?c] :tdq/where [[_ _ :car/color ?c]]}))))
+      (is (= #{[:green] [:blue]} (q result {:query '{:find [?c] :tdq/where [[_ _ :car/color ?c]]}}))))
     (testing "the added boolean bound to a variable"
-      (is (= #{[:green true] [:blue false]} (q result '{:find [?c ?added] :tdq/where [[?added _ :car/color ?c]]}))))
+      (is (= #{[:green true] [:blue false]} (q result {:query '{:find [?c ?added] :tdq/where [[?added _ :car/color ?c]]}}))))
     (testing "changed from/to"
-      (is (= #{[:blue :green]} (q result '{:find [?old ?new]
-                                           :tdq/where [[:db/retract ?e :car/color ?old] [:db/add ?e :car/color ?new]]}))))))
+      (is (= #{[:blue :green]} (q result {:query '{:find [?old ?new]
+                                                   :tdq/where [[:db/retract ?e :car/color ?old] [:db/add ?e :car/color ?new]]}}))))))
 
 (deftest lookup-refs
   (testing "for :db/add, lookup refs resolve against db-after: new entities and upserts"
     (let [result (tx-result [{:car/vin "N1" :car/color :red} {:car/vin "V2" :car/color :red}])]
-      (is (= #{[:red]} (q result '{:find [?c] :tdq/where [[:db/add [:car/vin "N1"] :car/color ?c]]})))
-      (is (= #{[:red]} (q result '{:find [?c] :tdq/where [[:db/add [:car/vin "V2"] :car/color ?c]]})))))
+      (is (= #{[:red]} (q result {:query '{:find [?c] :tdq/where [[:db/add [:car/vin "N1"] :car/color ?c]]}})))
+      (is (= #{[:red]} (q result {:query '{:find [?c] :tdq/where [[:db/add [:car/vin "V2"] :car/color ?c]]}})))))
   (testing "for :db/retract, lookup refs resolve against db-before: retracted entities"
     (let [result (tx-result [[:db/retractEntity [:car/vin "V2"]]])
           sport (eid (:db-before result) :trim/sport)]
       (is (= #{[:car/vin "V2"] [:car/color :black] [:car/trim sport]}
-             (q result '{:find [?attr ?v]
-                         :tdq/where [[:db/retract [:car/vin "V2"] ?a ?v]]
-                         :where [[?a :db/ident ?attr]]})))))
+             (q result {:query '{:find [?attr ?v]
+                                 :tdq/where [[:db/retract [:car/vin "V2"] ?a ?v]]
+                                 :where [[?a :db/ident ?attr]]}})))))
   (testing "... and changed identity values"
     (let [result (tx-result [[:db/add [:car/vin "V1"] :car/vin "V1-new"]])]
-      (is (= #{["V1" "V1-new"]} (q result '{:find [?old ?new]
-                                            :tdq/where [[:db/retract [:car/vin "V1"] :car/vin ?old]
-                                                        [:db/add [:car/vin "V1-new"] :car/vin ?new]]})))
+      (is (= #{["V1" "V1-new"]} (q result {:query '{:find [?old ?new]
+                                                    :tdq/where [[:db/retract [:car/vin "V1"] :car/vin ?old]
+                                                                [:db/add [:car/vin "V1-new"] :car/vin ?new]]}})))
       (testing "(the old identity does not resolve in db-after)"
-        (is (= #{} (q result '{:find [?v] :tdq/where [[:db/add [:car/vin "V1"] :car/vin ?v]]}))))))
+        (is (= #{} (q result {:query '{:find [?v] :tdq/where [[:db/add [:car/vin "V1"] :car/vin ?v]]}}))))))
   (testing "reassignment is written with entities bound from the delta"
     (let [result (tx-result [[:db/retract [:car/vin "V1"] :car/plate "P1"] [:db/add [:car/vin "V2"] :car/plate "P1"]])]
-      (is (= #{["V1" "V2"]} (q result '{:find [?from ?to]
-                                        :tdq/where [[:db/retract ?e1 :car/plate "P1"] [:db/add ?e2 :car/plate "P1"]]
-                                        :where [[$0 ?e1 :car/vin ?from] [?e2 :car/vin ?to]]}))))))
+      (is (= #{["V1" "V2"]} (q result {:query '{:find [?from ?to]
+                                                :tdq/where [[:db/retract ?e1 :car/plate "P1"] [:db/add ?e2 :car/plate "P1"]]
+                                                :where [[$0 ?e1 :car/vin ?from] [?e2 :car/vin ?to]]}}))))))
 
 (deftest lrtids
   (let [result (tx-result [{:db/id "car" :car/vin "N1" :car/owner "bob"} {:db/id "bob" :person/email "bob@example.com"}])
         car (get (:tempids result) "car")]
     (testing "in the entity position"
-      (is (= #{["N1"]} (q result '{:find [?vin] :tdq/where [[:db/add [:db/id "car"] :car/vin ?vin]]}))))
+      (is (= #{["N1"]} (q result {:query '{:find [?vin] :tdq/where [[:db/add [:db/id "car"] :car/vin ?vin]]}}))))
     (testing "in the value position"
-      (is (= #{[car]} (q result '{:find [?e] :tdq/where [[:db/add ?e :car/owner [:db/id "bob"]]]}))))
+      (is (= #{[car]} (q result {:query '{:find [?e] :tdq/where [[:db/add ?e :car/owner [:db/id "bob"]]]}}))))
     (testing "in :where"
-      (is (= #{["bob@example.com"]} (q result '{:find [?email] :where [[[:db/id "bob"] :person/email ?email]]}))))
+      (is (= #{["bob@example.com"]} (q result {:query '{:find [?email] :where [[[:db/id "bob"] :person/email ?email]]}}))))
     (testing "in args"
-      (is (= #{["N1"]} (q result '{:find [?vin] :in [?owner] :tdq/where [[:db/add ?e :car/owner ?owner]] :where [[?e :car/vin ?vin]]}
-                          [[:db/id "bob"]]))))
+      (is (= #{["N1"]} (q result {:query '{:find [?vin] :in [?owner] :tdq/where [[:db/add ?e :car/owner ?owner]] :where [[?e :car/vin ?vin]]}
+                                  :args [[:db/id "bob"]]}))))
     (testing "an unresolvable lrtid"
       (is (match? {:message "Unresolvable tempid." :data {::sut/tempid "nope"}}
-                  (failure #(sut/q result '{:find [?vin] :tdq/where [[:db/add [:db/id "nope"] :car/vin ?vin]]}))))
+                  (failure #(sut/q result {:query '{:find [?vin] :tdq/where [[:db/add [:db/id "nope"] :car/vin ?vin]]}}))))
       (is (match? {:message "Unresolvable tempid." :data {::sut/tempid "nope"}}
-                  (failure #(sut/q result '{:find [?e] :in [?owner] :tdq/where [[:db/add ?e :car/owner ?owner]]}
-                                   [[:db/id "nope"]])))))))
+                  (failure #(sut/q result {:query '{:find [?e] :in [?owner] :tdq/where [[:db/add ?e :car/owner ?owner]]}
+                                           :args [[:db/id "nope"]]})))))))
 
 (deftest three-databases
   (let [result (tx-result [[:db/add [:car/vin "V1"] :car/color :green] [:db/add [:car/vin "V2"] :car/color :green]])]
     (testing "joins across db-before, the delta and db-after"
       (is (= #{["V1" :blue] ["V2" :black]}
-             (q result '{:find [?vin ?old]
-                         :tdq/where [[:db/add ?e :car/color :green]]
-                         :where [[$0 ?e :car/color ?old] [?e :car/vin ?vin]]}))))))
+             (q result {:query '{:find [?vin ?old]
+                                 :tdq/where [[:db/add ?e :car/color :green]]
+                                 :where [[$0 ?e :car/color ?old] [?e :car/vin ?vin]]}}))))))
 
 (deftest caller-inputs
   (let [result (tx-result [[:db/add [:car/vin "V1"] :car/color :green] [:db/add [:car/vin "V2"] :car/color :red]])]
     (testing "scalar inputs"
-      (is (= #{["V2"]} (q result '{:find [?vin] :in [?c] :tdq/where [[:db/add ?e :car/color ?c]] :where [[?e :car/vin ?vin]]}
-                          [:red]))))
+      (is (= #{["V2"]} (q result {:query '{:find [?vin] :in [?c] :tdq/where [[:db/add ?e :car/color ?c]] :where [[?e :car/vin ?vin]]}
+                                  :args [:red]}))))
     (testing "collection inputs"
-      (is (= #{["V1"] ["V2"]} (q result '{:find [?vin] :in [[?c ...]] :tdq/where [[:db/add ?e :car/color ?c]] :where [[?e :car/vin ?vin]]}
-                                 [[:red :green]]))))
+      (is (= #{["V1"] ["V2"]} (q result {:query '{:find [?vin] :in [[?c ...]] :tdq/where [[:db/add ?e :car/color ?c]] :where [[?e :car/vin ?vin]]}
+                                         :args [[:red :green]]}))))
     (testing "rules run against db-after"
-      (is (= #{["V1"]} (q result '{:find [?vin] :in [%] :tdq/where [[:db/add ?e :car/color :green]] :where [(vin ?e ?vin)]}
-                          '[[[(vin ?e ?vin) [?e :car/vin ?vin]]]]))))))
+      (is (= #{["V1"]} (q result {:query '{:find [?vin] :in [%] :tdq/where [[:db/add ?e :car/color :green]] :where [(vin ?e ?vin)]}
+                                  :args '[[[(vin ?e ?vin) [?e :car/vin ?vin]]]]}))))))
 
 (deftest errors
+  (testing "the arg-map is a map"
+    (is (match? {:message "A delta query arg-map must be a map." :data {::sut/arg-map '[:find ?e :where [?e :car/vin]]}}
+                (failure #(sut/q (tx-result []) '[:find ?e :where [?e :car/vin]])))))
   (testing "a delta query is a map"
     (is (match? {:message "A delta query must be a map."} (rewrite-failure '[:find ?e :where [?e :car/vin]]))))
   (testing ":tdq/where is a vector"
