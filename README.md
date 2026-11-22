@@ -212,8 +212,9 @@ that transaction. The author considered two approaches:
 
 With sequential application:
 
-* **Tempids don't carry over.** A tempid in a later ptx names a new entity
-  unless it is rewritten to the entity id assigned in an earlier step. Those
+* **Tempids don't carry over.** A tempid in a later ptx is resolved afresh:
+  unless it upserts, it names another new entity, so it must be rewritten to
+  the entity id assigned in an earlier step. Those
   speculative entity ids aren't valid in the committed transaction, so they must
   in turn be rewritten back to tempids. Both rewrites apply to all tx-data,
   which means interpreting maps, nesting, upserts and reverse refs.
