@@ -131,9 +131,10 @@ id of its tempid, so `enumerate-lines` receives entity ids it can query with.
 The rules:
 
 * An lrtid is a two-element vector whose first element is `:db/id` and whose
-  second element is a string. Other values, including bare tempid strings,
-  `[:db/id :some/attr]` (e.g. in a pull pattern) and `:db/id` entries of map
-  arguments, are left alone.
+  second element is a string; a standalone map entry, e.g. from
+  `(find m :db/id)`, qualifies. Other values, including bare tempid strings,
+  `[:db/id :some/attr]` (e.g. in a pull pattern) and the `:db/id` entries of
+  map arguments, are left alone.
 * lrtids are resolved anywhere in the arguments of a ptx-fn invocation, however
   deeply nested, including in invocations emitted by other ptx-fns.
 * An lrtid whose tempid was not used by an earlier ptx resolves to the bare

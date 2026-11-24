@@ -183,10 +183,13 @@
     (testing "lrtids of tempids unknown to earlier ptxs resolve to the bare tempid"
       (sut/| db ptx0 #{(list `capture-args [:db/id "new"])})
       (is (= ["new"] (:args @captured))))
-    (testing "only lrtids are resolved: bare tempids, map entries and non-string look-alikes are left alone"
+    (testing "only lrtids are resolved: bare tempids, the entries of maps and non-string look-alikes are left alone"
       (let [args ["o" {:db/id "o"} [:db/id :order/id] [:order/id 0]]]
         (sut/| db ptx0 #{(apply list `capture-args args)})
         (is (= args (:args @captured)))))
+    (testing "a standalone map entry, e.g. from find, is an lrtid"
+      (sut/| db ptx0 #{(list `capture-args (find {:db/id "o"} :db/id))})
+      (is (int? (get-in @captured [:args 0]))))
     (testing "lrtids are resolved in the arguments of nested invocations"
       (sut/| db ptx0 #{(list `f0 [(list `capture-args [:db/id "o"])])})
       (is (int? (get-in @captured [:args 0]))))

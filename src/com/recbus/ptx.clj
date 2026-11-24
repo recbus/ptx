@@ -40,22 +40,28 @@
   (and (seq? x) (qualified-symbol? (first x))))
 
 (defn- lrtid?
-  "Is `x` an lrtid: a two-element vector `[:db/id \"tempid\"]`?  Map entries
-  are excluded so that map arguments containing a `:db/id` are left alone, and
-  only strings qualify so that, e.g., pull patterns are left alone."
+  "Is `x` an lrtid: a two-element vector `[:db/id \"tempid\"]`?  Only strings
+  qualify so that, e.g., pull patterns are left alone."
   [x]
   (and (vector? x)
-       (not (map-entry? x))
        (= 2 (count x))
        (= :db/id (first x))
        (string? (second x))))
+
+(defn- replace-lrtids
+  "Return `form` with every lrtid replaced by `(f lrtid)`.  The entries of maps
+  are not candidates (so maps containing a `:db/id` are left alone); their keys
+  and values are."
+  [f form]
+  (cond (lrtid? form) (f form)
+        (map? form) (walk/walk (fn [[k v]] (clojure.lang.MapEntry/create (replace-lrtids f k) (replace-lrtids f v))) identity form)
+        :else (walk/walk (partial replace-lrtids f) identity form)))
 
 (defn- resolve-lrtids
   "Replace every lrtid in `args` with the speculative entity id of its tempid,
   or with the bare tempid if no earlier ptx used it."
   [tempids args]
-  (walk/postwalk (fn [x] (if (lrtid? x) (let [tempid (second x)] (get tempids tempid tempid)) x))
-                 args))
+  (replace-lrtids (fn [[_ tempid]] (tempids tempid tempid)) args))
 
 (declare evaluate-form)
 

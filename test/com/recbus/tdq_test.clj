@@ -96,7 +96,7 @@
                                   :tdq/where [[:db/add [:db/id "car"] :car/owner [:db/id "ann"]]]
                                   :where [[[:db/id "car"] :car/vin ?vin]]}
                                 {"car" 42 "ann" 43})))))
-  (testing "... but map entries are not lrtids"
+  (testing "... but the entries of maps are not lrtids"
     (is (= '[[(get {:db/id "car"} :db/id) ?x]]
            (:where (sut/rewrite '{:find [?x] :where [[(get {:db/id "car"} :db/id) ?x]]} {})))))
   (testing ":tdq/where precedes :where, which is passed through"
@@ -184,6 +184,9 @@
     (testing "in args"
       (is (= #{["N1"]} (q result {:query '{:find [?vin] :in [?owner] :tdq/where [[:db/add ?e :car/owner ?owner]] :where [[?e :car/vin ?vin]]}
                                   :args [[:db/id "bob"]]}))))
+    (testing "a standalone map entry, e.g. from find, is an lrtid"
+      (is (= #{["N1"]} (q result {:query '{:find [?vin] :in [?owner] :tdq/where [[:db/add ?e :car/owner ?owner]] :where [[?e :car/vin ?vin]]}
+                                  :args [(find {:db/id "bob"} :db/id)]}))))
     (testing "an unresolvable lrtid"
       (is (match? {:message "Unresolvable tempid." :data {::sut/tempid "nope"}}
                   (failure #(sut/q result {:query '{:find [?vin] :tdq/where [[:db/add [:db/id "nope"] :car/vin ?vin]]}}))))

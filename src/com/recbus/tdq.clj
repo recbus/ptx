@@ -64,7 +64,6 @@
   [x]
   (and (vector? x)
        (= 2 (count x))
-       (not (map-entry? x)) ; map entries can't be lookup refs and are cheap to exclude
        (keyword? (first x))))
 
 (defn- lrtid?
@@ -74,18 +73,22 @@
        (= :db/id (first x))
        (string? (second x))))
 
+(defn- replace-lrtids
+  "Return `form` with every lrtid replaced by `(f lrtid)`.  The entries of maps
+  are not candidates; their keys and values are."
+  [f form]
+  (cond (lrtid? form) (f form)
+        (map? form) (walk/walk (fn [[k v]] (clojure.lang.MapEntry/create (replace-lrtids f k) (replace-lrtids f v))) identity form)
+        :else (walk/walk (partial replace-lrtids f) identity form)))
+
 (defn- resolve-lrtids
   "Replace the lrtids in `form` with their entity ids from `tempids`.  Throws on
   an unknown tempid."
   [tempids form]
-  (walk/postwalk (fn [x]
-                   (if (lrtid? x)
-                     (let [[_ tempid] x]
-                       (if-let [eid (tempids tempid)]
-                         eid
-                         (fail "Unresolvable tempid." {::tempid tempid})))
-                     x))
-                 form))
+  (replace-lrtids (fn [[_ tempid]]
+                    (or (tempids tempid)
+                        (fail "Unresolvable tempid." {::tempid tempid})))
+                  form))
 
 (defn- parse-sugared
   "Return the elements of the sugared clause `[op e a v tx]` as a map, with the
