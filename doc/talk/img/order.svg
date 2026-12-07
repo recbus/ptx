@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="380" viewBox="0 0 600 380" font-family="Helvetica, Arial, sans-serif">
+  <rect x="1" y="1" width="598" height="378" rx="8" fill="#ffffff" stroke="#c8ccd2" stroke-width="2"/>
+  <text x="40" y="60" font-size="30" font-weight="bold" fill="#24292f">ORDER</text>
+  <text x="40" y="90" font-size="15" fill="#57606a">Acme Supply Co.</text>
+  <rect x="370" y="36" width="190" height="64" rx="6" fill="#fff4d6" stroke="#d4a72c"/>
+  <text x="385" y="62" font-size="14" fill="#57606a">Order number</text>
+  <text x="385" y="88" font-size="24" font-weight="bold" fill="#9a6700">1043</text>
+  <text x="40" y="135" font-size="14" fill="#57606a">Customer</text>
+  <text x="40" y="155" font-size="16" fill="#24292f">Globex</text>
+  <text x="370" y="135" font-size="14" fill="#57606a">Date</text>
+  <text x="370" y="155" font-size="16" fill="#24292f">2026-11-23</text>
+  <rect x="40" y="185" width="520" height="34" fill="#f1f3f5"/>
+  <text x="55" y="207" font-size="14" font-weight="bold" fill="#24292f">Line</text>
+  <text x="120" y="207" font-size="14" font-weight="bold" fill="#24292f">Part</text>
+  <text x="380" y="207" font-size="14" font-weight="bold" fill="#24292f">Qty</text>
+  <text x="545" y="207" font-size="14" font-weight="bold" fill="#24292f" text-anchor="end">Amount</text>
+  <g font-size="15" fill="#24292f">
+    <circle cx="70" cy="246" r="13" fill="#fff4d6" stroke="#d4a72c"/>
+    <text x="70" y="251" text-anchor="middle" font-weight="bold" fill="#9a6700">1</text>
+    <text x="120" y="251">B: gadget, brass</text>
+    <text x="380" y="251">2</text>
+    <text x="545" y="251" text-anchor="end">$30.00</text>
+    <circle cx="70" cy="286" r="13" fill="#fff4d6" stroke="#d4a72c"/>
+    <text x="70" y="291" text-anchor="middle" font-weight="bold" fill="#9a6700">2</text>
+    <text x="120" y="291">C: sprocket, 12-tooth</text>
+    <text x="380" y="291">10</text>
+    <text x="545" y="291" text-anchor="end">$25.00</text>
+  </g>
+  <line x1="40" y1="315" x2="560" y2="315" stroke="#c8ccd2"/>
+  <text x="380" y="345" font-size="16" font-weight="bold" fill="#24292f">Total</text>
+  <text x="545" y="345" font-size="16" font-weight="bold" fill="#24292f" text-anchor="end">$55.00</text>
+</svg>
