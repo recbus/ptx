@@ -56,11 +56,10 @@ Simple to state. How can we do it in Datomic?
 ## Transaction functions are simple
 
 * their input is constrained by Datomic to db-before (and static, serializable parameters)
-* their output is constrained by Datomic to (recursively) expanded tx-data
-* they compose only juxt-wise
+* their output is constrained by Datomic to tx-data, which is (recursively) expanded and concatenated into the transaction
 
 <!-- ~0.75 min. -->
-<!-- Dwell on "simple": independence is a virtue here, and it is exactly what bites us on "Why: juxt-wise composition". -->
+<!-- Dwell on "simple": Datomic fixes what goes in and what comes out; that independence is a virtue here, and it is exactly what bites us on "Why: limited composition". -->
 <!-- Plant "recursive expansion" for "Nesting doesn't help". -->
 
 ---
@@ -147,16 +146,17 @@ processing clause: [?o :order/lines ?l], message: Cannot resolve key: o
 
 ---
 
-## Why: juxt-wise composition
+## Why: limited composition
 
 Every tx-fn in a transaction:
 
-* sees the **same input db**: db-before
+* sees the **same input db** (db-before)
 * runs in **no guaranteed order**
-* has **no channel** to any other transaction function
+* has **no means to convey** results to any other transaction function
 * has its output recursively expanded **in isolation**
 
-Datomic composes tx-fns juxt-wise: they see the same input and their tx-data is concatenated.
+- the transaction composer can include `autoinc` and `enumerate` in the same tx-data, but this does not coordinate them or convey the results of one into the other
+* Datomic composes tx-fns _juxt-wise_: they see the same input and their tx-data is concatenated
 
 <!-- ~1 min. -->
 <!-- Call back to "Transaction functions are simple": independence is the cause. -->
@@ -180,12 +180,12 @@ Datomic composes tx-fns juxt-wise: they see the same input and their tx-data is 
 
 Same error: nested calls are expanded against the same db-before.
 
-tx-data is a flat, unordered set: the caller can place A and B side by side but can't wire one to the other, so **A itself must emit B**. Composition is **internal** to a tx-fn, never the caller's.
+* composition by nesting is static and **internal** to a tx-fn, never the composer's
 
 <!-- ~1 min. -->
 <!-- Anticipates "can't one tx-fn just call the other?" -->
 <!-- Recursive expansion (from "Transaction functions are powerful") still evaluates against db-before. -->
-<!-- Key line: composition is internal; the caller can't express it. -->
+<!-- Key line: composition is internal; the composer can't express it. -->
 
 ---
 
@@ -216,10 +216,10 @@ tx-data is a flat, unordered set: the caller can place A and B side by side but 
 ---
 
 # ptx
-## Composition for the caller
+## Composition for the transaction composer
 
 <!-- Part Two (~9.5 min). -->
-<!-- One sentence: what if the caller could compose autoinc and enumerate, unchanged, in order? -->
+<!-- One sentence: what if the composer could compose autoinc and enumerate, unchanged, in order? -->
 
 ---
 
@@ -236,7 +236,7 @@ tx-data is a flat, unordered set: the caller can place A and B side by side but 
 
 - `|` is one tx-fn: it **evaluates the ptxs in order** and returns one tx-data
 - each ptx sees a **speculative db** with everything earlier ptxs produced
-- the **unchanged** `autoinc` and `enumerate`, composed by the caller
+- the **unchanged** `autoinc` and `enumerate`, combined by the composer
 
 <!-- ~1.5 min. -->
 <!-- Walk the code: ptx0 is the order plus autoinc (as in Part One, but a list); ptx1 is enumerate with lrtids; then one ordinary transaction calls | with both. -->
@@ -267,15 +267,14 @@ Inside ptx data, the form decides who calls the function:
 |---|---|---|
 | called by | ptx | Datomic |
 | database | speculative: sees earlier ptxs | original: earlier ptxs invisible |
-| lrtids in args | resolved | passed as is |
+| lrtids in args | resolved | passed as is (likely provoking an error)|
 | calls | once | every replay from its ptx on, and at commit |
 | Cloud `:allow` | not consulted | enforced |
-
-Lists by default; vectors for logic that must see only committed state.
 
 <!-- ~1 min. -->
 <!-- Pays off the note on "Transaction functions are powerful": that's why Part One wrote vectors. -->
 <!-- Don't read the table; pick two rows (database, calls). -->
+<!-- Takeaway: lists by default; vectors for logic that must see only committed state. -->
 <!-- The same function works either way; the form decides how it runs. -->
 
 ---
@@ -294,7 +293,7 @@ The speculative db has entity ids, not tempids:
 
 <!-- ~4 min: ~1 on the slide, ~3 in the demo. -->
 <!-- Why they're needed: the speculative db has entity ids, tempids are just strings. -->
-<!-- The caller knows which arguments are tempids, so the caller marks them. -->
+<!-- The composer knows which arguments are tempids, so the composer marks them. -->
 <!-- If asked: :db/id entries of map arguments are left alone, and only string tempids qualify, so pull patterns survive. -->
 <!-- Demo: switch to Emacs, dev/user/demo04.clj. -->
 <!-- ptx0 and ptx1 are the ones on "ptx: the model". -->
@@ -305,7 +304,7 @@ The speculative db has entity ids, not tempids:
 
 ---
 
-## How it works: replay
+## How it works
 
 For each ptx *n*:
 
