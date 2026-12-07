@@ -47,7 +47,11 @@ it to be allow-listed in your `resources/datomic/ion-config.edn`:
 ```
 
 Your ptx-fns (see below) are resolved by `ptx` itself, so they must be on the
-classpath but do **not** need to be allow-listed.
+classpath but do **not** need to be allow-listed. Conversely, the allow-list
+gives no protection against list-form invocations: any qualified symbol in
+function position inside a call to `|` names a function `ptx` will call, so
+only pass `|` ptx-data from trusted sources. See
+[List form vs. vector form](#list-form-vs-vector-form).
 
 ## Usage
 
@@ -72,12 +76,45 @@ the same database, in no particular order. Each element of ptx-data can be:
 
 | Element | Example | Meaning |
 |---|---|---|
-| ptx-fn invocation | `(my.ns/enumerate-lines [:db/id "order"] [[:db/id "l0"] [:db/id "l1"]] 10)` | A list (or other seq) with a fully qualified symbol in function position. Calls the ptx-fn and recursively expands the tx-data it returns. |
-| Anything else | `{:db/id "order" :order/id 1}`, `[:db/add "order" :order/id 1]`, `[:db/cas …]` | Passed through unchanged and interpreted by Datomic, with Datomic's own semantics for map forms, nesting, lookup refs, tuples, retractions, etc. |
+| ptx-fn invocation | `(my.ns/enumerate-lines [:db/id "order"] [[:db/id "l0"] [:db/id "l1"]] 10)` | A list (or other seq) with a fully qualified symbol in function position. `ptx` calls the ptx-fn and recursively expands the tx-data it returns. |
+| Anything else | `{:db/id "order" :order/id 1}`, `[:db/add "order" :order/id 1]`, `[:db/cas …]`, `[my.ns/f …]` | Passed through unchanged and interpreted by Datomic, with Datomic's own semantics for map forms, nesting, lookup refs, tuples, retractions, tx-fn invocations, etc. |
 
 Sibling elements in a ptx are evaluated independently against the same
 database. Each ptx is evaluated against the original database plus the tx-data
 of all the ptxs before it.
+
+### List form vs. vector form
+
+Datomic accepts a tx-fn invocation as either a list, `(my.ns/f …)`, or a
+vector, `[my.ns/f …]`. `ptx` gives the two forms different meanings:
+
+* **List form: `ptx` calls the function.** It is evaluated immediately as a
+  ptx-fn, against the speculative database, and is replaced by the tx-data it
+  returns.
+* **Vector form: Datomic calls the function.** `ptx` passes it through
+  untouched, like any other tx-data, and Datomic invokes it as a classic tx-fn
+  when it applies the tx-data.
+
+Because a ptx-fn has the same signature as a classic tx-fn, the same function
+can usually be invoked either way. The form you choose decides how it runs:
+
+| | List form `(my.ns/f …)` | Vector form `[my.ns/f …]` |
+|---|---|---|
+| Called by | `ptx` | Datomic |
+| Database it sees | The speculative database, including the tx-data of earlier ptxs | The original database; earlier ptxs are invisible to it |
+| `[:db/id "tempid"]` in arguments | Resolved to the speculative entity id | Not resolved; passed to the function as is |
+| Speculative entity ids in its output | Mapped back to tempids | Not applicable |
+| Output visible to later ptxs | Yes | Yes (Datomic expands it in every later replay) |
+| Number of calls | Once per call to `\|` | Once in each replay from its own ptx onward, plus once in the final transaction |
+| Datomic Cloud `:allow` list | Not consulted | Enforced by Datomic |
+
+Use the list form by default: it is what lets a function build on earlier ptxs.
+Use the vector form when a tx-fn should see only the committed state of the
+database, ignoring what the transaction itself proposes, or when it must be
+subject to Datomic's allow-list. Because a vector-form tx-fn runs again in every
+later replay, avoid it for expensive functions in early ptxs. Built-in
+operations such as `[:db/add …]` and `[:db/cas …]` are vectors too, which is
+why they are interpreted by Datomic.
 
 Because each replay has the semantics of the final transaction, problems surface
 at the ptx that causes them. For example, asserting a second value for a
@@ -181,8 +218,8 @@ argument to `|` that is not a set. Its data contains:
   ptxs, but avoid long sequences of ptxs following a large one.
 * A list (or other seq) with a qualified symbol in function position is always
   treated as a ptx-fn invocation, evaluated by `ptx` against the speculative
-  database. To have Datomic call a tx-fn instead (against the original
-  database, without lrtid resolution), write the invocation as a vector.
+  database. To have Datomic call a tx-fn instead, write the invocation as a
+  vector (see [List form vs. vector form](#list-form-vs-vector-form)).
 * A ptx-fn can only refer to a new entity from an earlier ptx if that entity has
   a tempid. Entities created by maps without a `:db/id` (including nested
   component maps) have none, so emitting their speculative entity ids fails with
