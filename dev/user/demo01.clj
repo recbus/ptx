@@ -36,13 +36,14 @@
   ;; produces.
   (autoinc (d/db conn) "o" :order/number)
 
-  ;; 2. As a tx-fn, it reads and writes inside the (serialized) transaction.
-  (d/transact conn {:tx-data '[{:db/id "o" :order/customer "Globex"}
-                               [user.demo01/autoinc "o" :order/number]]})
-  (d/transact conn {:tx-data '[{:db/id "o" :order/customer "Hooli"}
-                               [user.demo01/autoinc "o" :order/number]]})
-  (d/q {:query '{:find [?n ?c]
-                 :where [[?o :order/number ?n]
-                         [?o :order/customer ?c]]}
-        :args [(d/db conn)]})
+  ;; 2. As a tx-fn, it reads and writes inside the (serialized) transaction:
+  ;; two new orders, then all orders.
+  (do (d/transact conn {:tx-data '[{:db/id "o" :order/customer "Globex"}
+                                   [user.demo01/autoinc "o" :order/number]]})
+      (d/transact conn {:tx-data '[{:db/id "o" :order/customer "Hooli"}
+                                   [user.demo01/autoinc "o" :order/number]]})
+      (d/q {:query '{:find [?n ?c]
+                     :where [[?o :order/number ?n]
+                             [?o :order/customer ?c]]}
+            :args [(d/db conn)]}))
   )

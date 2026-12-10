@@ -52,10 +52,9 @@
   ;; 3. Composition by hand: one tx-fn that reuses autoinc but must
   ;; re-implement enumerate for a new order.
   (autoinc+enumerate (d/db conn) "o" ["l0" "l1"])
-  (let [{{o "o"} :tempids db :db-after}
-        (d/transact conn {:tx-data '[{:db/id "o" :order/customer "Globex"
-                                      :order/lines [{:db/id "l0" :line/part "B"}
-                                                    {:db/id "l1" :line/part "C"}]}
-                                     [user.demo03/autoinc+enumerate "o" ["l0" "l1"]]]})]
-    (d/pull db '[:order/number :order/customer {:order/lines [:line/part :line/number :line/order+number]}] o))
+  (do (d/transact conn {:tx-data '[{:db/id "o" :order/customer "Globex"
+                                    :order/lines [{:db/id "l0" :line/part "B"}
+                                                  {:db/id "l1" :line/part "C"}]}
+                                   [user.demo03/autoinc+enumerate "o" ["l0" "l1"]]]})
+      (d/pull (d/db conn) '[:order/number :order/customer {:order/lines [:line/part :line/number :line/order+number]}] [:order/number 1043]))
   )

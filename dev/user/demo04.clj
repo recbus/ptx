@@ -38,9 +38,8 @@
   (ptx/| (d/with-db conn) ptx0 ptx1)
 
   ;; 3. As a tx-fn: one transaction, order 1043 with lines 1 and 2.
-  (let [{{o "o"} :tempids db :db-after}
-        (d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})]
-    (d/pull db '[:order/number :order/customer {:order/lines [:line/part :line/number :line/order+number]}] o))
+  (do (d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})
+      (d/pull (d/db conn) '[:order/number :order/customer {:order/lines [:line/part :line/number :line/order+number]}] [:order/number 1043]))
 
   ;; 4. A failure, attributed to its ptx: ptx1 refers to a tempid ("order")
   ;; that no earlier ptx used, so enumerate queries an unknown entity.

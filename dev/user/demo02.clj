@@ -36,12 +36,13 @@
   ;; 1. enumerate is a plain function of a db: call it to see its tx-data.
   (enumerate (d/db conn) [:order/number 1042] ["l1" "l2"])
 
-  ;; 2. As a tx-fn: add two lines to order 1042 and number them.
-  (d/transact conn {:tx-data '[{:db/id [:order/number 1042]
-                                :order/lines [{:db/id "l1" :line/part "B"}
-                                              {:db/id "l2" :line/part "C"}]}
-                               [user.demo02/enumerate [:order/number 1042] ["l1" "l2"]]]})
-  (d/pull (d/db conn) '[:order/number {:order/lines [:line/part :line/number :line/order+number]}] [:order/number 1042])
+  ;; 2. As a tx-fn: add two lines to order 1042 and number them, then pull the
+  ;; order.
+  (do (d/transact conn {:tx-data '[{:db/id [:order/number 1042]
+                                    :order/lines [{:db/id "l1" :line/part "B"}
+                                                  {:db/id "l2" :line/part "C"}]}
+                                   [user.demo02/enumerate [:order/number 1042] ["l1" "l2"]]]})
+      (d/pull (d/db conn) '[:order/number {:order/lines [:line/part :line/number :line/order+number]}] [:order/number 1042]))
 
   ;; 3. The uniqueness constraint: a second line 1 for order 1042 is rejected.
   (try (d/transact conn {:tx-data [{:db/id [:order/number 1042]
