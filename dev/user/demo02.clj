@@ -1,6 +1,6 @@
 (ns user.demo02
-  "Demo 2: numbering the lines of an order with the `enumerate` tx-fn.  Loading
-  this namespace creates a fresh database; then evaluate the forms in the
+  "Demo 2: numbering the lines of an order with the `enumerate` tx-fn.  Load
+  this namespace to create a fresh database; then evaluate the forms in the
   comment block one after another."
   (:require [datomic.client.api :as d]
             [user.demo01]))
@@ -21,7 +21,7 @@
                  lines)))
 
 (def conn
-  "A connection to a fresh database with the schema and an existing order, 1042,
+  "A connection to a fresh database with the schema and a seeded order, 1042,
   with one line."
   (let [client (d/client {:server-type :datomic-local :system "ptx-demo" :storage-dir :mem})
         arg-map {:db-name (str "demo02-" (random-uuid))}]
@@ -42,7 +42,9 @@
                                     :order/lines [{:db/id "l1" :line/part "B"}
                                                   {:db/id "l2" :line/part "C"}]}
                                    [user.demo02/enumerate [:order/number 1042] ["l1" "l2"]]]})
-      (d/pull (d/db conn) '[:order/number {:order/lines [:line/part :line/number :line/order+number]}] [:order/number 1042]))
+      (d/pull (d/db conn)
+              '[:order/number {:order/lines [:line/part :line/number :line/order+number]}]
+              [:order/number 1042]))
 
   ;; 3. The uniqueness constraint: a second line 1 for order 1042 is rejected.
   (try (d/transact conn {:tx-data [{:db/id [:order/number 1042]

@@ -1,6 +1,6 @@
 (ns user.demo01
-  "Demo 1: numbering orders with the `autoinc` tx-fn.  Loading this namespace
-  creates a fresh database; then evaluate the forms in the comment block one
+  "Demo 1: numbering orders with the `autoinc` tx-fn.  Load this namespace to
+  create a fresh database; then evaluate the forms in the comment block one
   after another."
   (:require [datomic.client.api :as d]))
 
@@ -23,7 +23,7 @@
     [[:db/add e attr (inc (or max-v -1))]]))
 
 (def conn
-  "A connection to a fresh database with the schema and an existing order, 1042."
+  "A connection to a fresh database with the schema and a seeded order, 1042."
   (let [client (d/client {:server-type :datomic-local :system "ptx-demo" :storage-dir :mem})
         arg-map {:db-name (str "demo01-" (random-uuid))}]
     (d/create-database client arg-map)

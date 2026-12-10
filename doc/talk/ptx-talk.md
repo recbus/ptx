@@ -352,9 +352,9 @@ A tx-fn can emit speculative eids — but they have only a transient existence a
 <!-- B1: the walk is structure-blind; a false match becomes a tempid string where Datomic expects a typed value, and is rejected -->
 <!-- B1: backup "The structure-blind walk" if asked -->
 <!-- Demo: switch to Emacs, dev/user/demo04.clj. -->
-<!-- Form 2 is the highlight. -->
-<!-- Form 3: the order from the start again, with the unchanged enumerate. -->
-<!-- Form 4: point at ::ptx-index 1 in the error. -->
+<!-- Form 1 is the highlight. -->
+<!-- Form 2: the order from the start again, with the unchanged enumerate. -->
+<!-- Form 3: point at ::ptx-index 1 in the error. -->
 <!-- Back to the slides. -->
 
 ---

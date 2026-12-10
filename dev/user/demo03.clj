@@ -1,6 +1,6 @@
 (ns user.demo03
-  "Demo 3: composing `autoinc` and `enumerate` by hand.  Loading this namespace
-  creates a fresh database; then evaluate the forms in the comment block one
+  "Demo 3: composing `autoinc` and `enumerate` by hand.  Load this namespace to
+  create a fresh database; then evaluate the forms in the comment block one
   after another."
   (:require [datomic.client.api :as d]
             [user.demo01 :refer [autoinc]]
@@ -23,7 +23,7 @@
           lines)))
 
 (def conn
-  "A connection to a fresh database with the schema and an existing order, 1042."
+  "A connection to a fresh database with the schema and a seeded order, 1042."
   (let [client (d/client {:server-type :datomic-local :system "ptx-demo" :storage-dir :mem})
         arg-map {:db-name (str "demo03-" (random-uuid))}]
     (d/create-database client arg-map)
@@ -56,5 +56,7 @@
                                     :order/lines [{:db/id "l0" :line/part "B"}
                                                   {:db/id "l1" :line/part "C"}]}
                                    [user.demo03/autoinc+enumerate "o" ["l0" "l1"]]]})
-      (d/pull (d/db conn) '[:order/number :order/customer {:order/lines [:line/part :line/number :line/order+number]}] [:order/number 1043]))
+      (d/pull (d/db conn)
+              '[:order/number :order/customer {:order/lines [:line/part :line/number :line/order+number]}]
+              [:order/number 1043]))
   )
