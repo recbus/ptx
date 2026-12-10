@@ -4,15 +4,20 @@ title: ptx — Partial Transactions for Datomic
 paginate: true
 style: |
   section { padding: 40px 56px; }
+  section.top { place-content: start; }
 ---
+
+<!-- _paginate: false -->
 
 # ptx
 ## Partial Transactions for Datomic
 
 > The world was to me a secret which I desired to divine.
 
-<!-- 40 minutes: Part One ~12, Part Two ~9.5, Q&A ~18.5. -->
+<!-- 40 minutes: Part One ~16.75, Part Two ~13.25, Q&A ~10; each slide notes when to leave it by the presenter-view timer. -->
 <!-- One example throughout: numbered orders with numbered lines. -->
+<!-- Start the viewer from the repo root: npx @marp-team/marp-cli --no-stdin --allow-local-files --bespoke.progress -s doc/talk -->
+<!-- Then open http://localhost:8080/ptx-talk.md and press p for the presenter view. -->
 <!-- Before starting: REPL running with the dev and test aliases; demos dev/user/demo01.clj … demo04.clj loaded; Emacs font enlarged; pop-ups allowed for presenter view. -->
 <!-- Open with a question: "Who has written a transaction function? Who has wanted two of them to cooperate?" -->
 
@@ -24,15 +29,15 @@ style: |
 
 Everywhere in business: invoices, purchase orders, shipments.
 
-- **order numbers**: sequentially assigned and globally unique
-- **line numbers**: sequentially assigned and unique within an order
+- order number*: sequentially assigned and globally unique
+- line numbers: sequentially assigned and unique within an order
 
 Simple to state. How can we do it in Datomic?
 
-<!-- ~1 min. -->
+<!-- ~1.25 min; leave by ~1:15. -->
 <!-- Anchor the whole talk on this order: by the end of Part One we'll have built exactly this order -->
 <!-- Point at the highlighted numbers. -->
-<!-- Emphasize the "unique within an order" -->
+<!-- B2: emphasize "unique within an order" -->
 <!-- The closing question is the question of the talk. -->
 
 ---
@@ -45,10 +50,12 @@ Simple to state. How can we do it in Datomic?
 * they can abort the transaction by throwing an exception
 * they produce output that is (recursively) expanded into the transaction data
 
-<!-- ~0.75 min. -->
-<!-- privileged to be inside the serialized transaction; stop-the-world ensures no race conditions with other writers -->
-<!-- Datomic accepts tx-fn calls as lists or vectors; we write vectors (in Part Two, lists mean something else). -->
+<!-- ~1 min; leave by ~2:15. -->
+<!-- Gradual reveal: advance once per bullet. -->
+<!-- Datomic accepts both forms; Part One writes vectors (in Part Two, lists mean something else). -->
 <!-- On Cloud, the fn must be allow-listed. -->
+<!-- B1: privileged to be inside the serialized transaction; stop-the-world ensures no race conditions with other writers -->
+<!-- B3: output may include further tx-fn calls; plant this for "Nesting doesn't help" -->
 <!-- examples: counters, complex uniqueness constraints, state machines ... -->
 
 ---
@@ -58,9 +65,11 @@ Simple to state. How can we do it in Datomic?
 * their input is constrained by Datomic to db-before (and static, serializable parameters)
 * their output is constrained by Datomic to tx-data, which is (recursively) expanded and concatenated into the transaction
 
-<!-- ~0.75 min. -->
-<!-- Dwell on "simple": Datomic fixes what goes in and what comes out; that independence is a virtue here, and it is exactly what bites us on "Why: limited composition". -->
-<!-- Plant "recursive expansion" for "Nesting doesn't help". -->
+<!-- ~1 min; leave by ~3:15. -->
+<!-- Gradual reveal: advance once per bullet. -->
+<!-- Dwell on "simple": this independence is a virtue, and it is exactly what bites us on "Why: limited composition". -->
+<!-- B1: not even what other tx-fns in the same transaction produce -->
+<!-- B2: "concatenated" sets up juxt-wise composition -->
 
 ---
 
@@ -80,9 +89,9 @@ Simple to state. How can we do it in Datomic?
 
 The read (max) and the write (max + 1) happen in one transaction.
 
-<!-- ~2.5 min: ~1 on the code, ~1.5 in the demo. -->
+<!-- ~3 min: ~1.25 on the code, ~1.75 in the demo; leave by ~6:15. -->
 <!-- Read the code aloud: max, inc, one assertion. -->
-<!-- The point: the read and the write share one transaction, so two clients can't get the same number. -->
+<!-- Because the read and the write share one transaction, two clients can't get the same number. -->
 <!-- The call is a vector: Datomic calls the function (this matters in Part Two). -->
 <!-- Demo: switch to Emacs, dev/user/demo01.clj. -->
 <!-- Back to the slides. -->
@@ -112,7 +121,7 @@ The read (max) and the write (max + 1) happen in one transaction.
   [user.demo02/enumerate [:order/number 1042] ["l1" "l2"]]]
 ```
 
-<!-- ~2.5 min: ~1 on the code, ~1.5 in the demo. -->
+<!-- ~3 min: ~1.25 on the code, ~1.75 in the demo; leave by ~9:15. -->
 <!-- Same shape as autoinc, scoped to one order: the highest line number of *this* order. -->
 <!-- Here the order already exists (a lookup ref). -->
 <!-- Uniqueness within an order: :line/order+number is a tuple [order-number line-number] with :db.unique/value, so Datomic rejects a second line 1 for the same order. -->
@@ -139,7 +148,7 @@ processing clause: [?o :order/lines ?l], message: Cannot resolve key: o
 
 `enumerate` queries the order, and the order doesn't exist yet.
 
-<!-- ~1 min. -->
+<!-- ~1.25 min; leave by ~10:30. -->
 <!-- Let the error sit for a moment. -->
 <!-- enumerate receives "o", a tempid, and db-before has no such order. -->
 <!-- autoinc is fine; enumerate needs to see what this same transaction creates. -->
@@ -148,19 +157,21 @@ processing clause: [?o :order/lines ?l], message: Cannot resolve key: o
 
 ## Why: limited composition
 
-Every tx-fn in a transaction:
+Datomic only supports _juxt-wise_ composition, where each tx-fn:
 
-* sees the **same input db** (db-before)
-* runs in **no guaranteed order**
-* has **no means to convey** results to any other transaction function
-* has its output recursively expanded **in isolation**
+* sees the same input db (db-before)
+* runs in no guaranteed order
+* has no means to convey results to any other transaction function
+* has its output recursively expanded in isolation
 
-- the transaction composer can include `autoinc` and `enumerate` in the same tx-data, but this does not coordinate them or convey the results of one into the other
-* Datomic composes tx-fns _juxt-wise_: they see the same input and their tx-data is concatenated
 
-<!-- ~1 min. -->
+<!-- ~1.25 min; leave by ~11:45. -->
+<!-- Gradual reveal: advance once per bullet. -->
 <!-- Call back to "Transaction functions are simple": independence is the cause. -->
-<!-- Name the term: juxt-wise composition. -->
+<!-- juxt-wise: like ((juxt f g) db-before), with the results concatenated -->
+<!-- B2: the order can't matter, because none sees another's effects -->
+<!-- B3: autoinc can't hand its new order number to enumerate -->
+<!-- B4: sets up "Nesting doesn't help" -->
 
 ---
 
@@ -178,14 +189,13 @@ Every tx-fn in a transaction:
   [user.demo03/new-order "o" ["l0" "l1"]]]
 ```
 
-Same error: nested calls are expanded against the same db-before.
+* nested calls are (recursively) expanded, but against the **same db-before**
+* composition by nesting is fixed at the definition site, not at the call site
 
-* composition by nesting is static and **internal** to a tx-fn, never the composer's
-
-<!-- ~1 min. -->
-<!-- Anticipates "can't one tx-fn just call the other?" -->
-<!-- Recursive expansion (from "Transaction functions are powerful") still evaluates against db-before. -->
-<!-- Key line: composition is internal; the composer can't express it. -->
+<!-- ~1.25 min; leave by ~13:00. -->
+<!-- Gradual reveal: advance once per bullet. -->
+<!-- B1: regardless of the level of nesting or recursion -->
+<!-- B2: static -->
 
 ---
 
@@ -200,28 +210,33 @@ Same error: nested calls are expanded against the same db-before.
           lines)))
 ```
 
-- reuses `autoinc`, but **re-implements** `enumerate` (a new order: from 1)
+- reuses `autoinc`, but re-implements `enumerate` (a new order: from 1)
 - every new combination needs a new tx-fn
 
-<!-- ~3 min: ~1 on the code, ~2 in the demo. -->
-<!-- autoinc is reused because it's a plain function; enumerate is rewritten because it can't see the order, so we special-case "new order: start at 1". -->
-<!-- Every new combination is a new tx-fn: this is the cost ptx removes. -->
-<!-- The line keys need the order number, so autoinc+enumerate threads autoinc's number into them by hand. -->
+<!-- ~3.75 min: ~1.25 on the code, ~2.5 in the demo; leave by ~16:45. -->
+<!-- B1: autoinc is a plain function, so it's reused; enumerate can't see the new order, so its logic is special-cased -->
+<!-- B1: the line keys need the order number, so autoinc's number is threaded into them by hand -->
+<!-- B2: this is the cost ptx removes -->
 <!-- Demo: switch to Emacs, dev/user/demo03.clj. -->
 <!-- Forms 1 and 2 replay "The problem" and "Nesting doesn't help": show both errors. -->
 <!-- Form 3 produces the order from the start at last. -->
 <!-- Back to the slides. -->
-<!-- End of Part One (~12 min). -->
+<!-- End of Part One (~16:45). -->
 
 ---
+
+<!-- _paginate: false -->
 
 # ptx
 ## Composition for the transaction composer
 
-<!-- Part Two (~9.5 min). -->
+<!-- Part Two (~13.25 min): from ~16:45 to ~30:00. -->
 <!-- One sentence: what if the composer could compose autoinc and enumerate, unchanged, in order? -->
+<!-- ptx moves composition from the definition site to the call site. -->
 
 ---
+
+<!-- _class: top -->
 
 ## ptx: the model
 
@@ -234,28 +249,127 @@ Same error: nested calls are expanded against the same db-before.
 (d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})
 ```
 
-- `|` is one tx-fn: it **evaluates the ptxs in order** and returns one tx-data
-- each ptx sees a **speculative db** with everything earlier ptxs produced
-- the **unchanged** `autoinc` and `enumerate`, combined by the composer
+- `|` is one transaction function: it evaluates the ptxs in order and returns one aggregate tx‑data collection
+- ptxs compose comp-wise: the result of transacting ptx<sub>n-1</sub> is conveyed to ptx<sub>n</sub>
+- list form tx-fn invocations are promoted to ptx semantics but syntax remains the same
 
-<!-- ~1.5 min. -->
+<!-- ~2 min; leave by ~18:45. -->
 <!-- Walk the code: ptx0 is the order plus autoinc (as in Part One, but a list); ptx1 is enumerate with lrtids; then one ordinary transaction calls | with both. -->
-<!-- Stress "unchanged": the same functions as in the autoinc and enumerate demos. -->
-<!-- enumerate in ptx1 reads the order number autoinc assigned in ptx0 for the line keys: comp-wise composition at work. -->
-<!-- ptx0 and ptx1 are the defs at the top of dev/user/demo04.clj, used in the demo on "Referring to earlier entities: lrtids". -->
+<!-- B1: the only tx-fn Datomic calls; its output is ordinary tx-data -->
+<!-- B2: speculative database -->
+<!-- B3: the same autoinc and enumerate as in the demos; enumerate in ptx1 reads the order number autoinc assigned in ptx0 -->
+<!-- ptx0 and ptx1 are the defs at the top of dev/user/demo04.clj, used in the demo on "Speculative eids out". -->
+
+---
+
+<!-- _class: top -->
+
+## How it works
+
+```clojure
+(def ptx0 '#{{:db/id "o" :order/customer "Globex"
+              :order/lines [{:db/id "l0" :line/part "B"} {:db/id "l1" :line/part "C"}]}
+             (user.demo01/autoinc "o" :order/number)})
+(def ptx1 '#{(user.demo02/enumerate [:db/id "o"] [[:db/id "l0"] [:db/id "l1"]])})
+
+(d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})
+```
+
+For each ptx<sub>n</sub>:
+
+1. expand ptx<sub>n</sub> against the current speculative db
+2. speculatively transact the expanded tx-data of ptx<sub>0</sub>…ptx<sub>n</sub> against the original db
+3. the result is the speculative db for ptx<sub>n+1</sub>
+
+The final tx-data is the concatenation of the accumulated effective tx-data of each ptx.
+
+<!-- ~1.25 min; leave by ~20:00. -->
+<!-- B1: the initial speculative database is the database passed into the wrapping | function -->
+<!-- B2: always against the original db (db-before): a replay, not a chain; tempids unify because it's one transaction -->
+<!-- B2: if asked why not apply each ptx to the previous step's db: tempid unification -->
+<!-- B3: we also accumulate the tempids, which is essential for tx-fn evaluation -->
+
+---
+
+<!-- _class: top -->
+
+## Tempids in
+
+```clojure
+(def ptx0 '#{{:db/id "o" :order/customer "Globex"
+              :order/lines [{:db/id "l0" :line/part "B"} {:db/id "l1" :line/part "C"}]}
+             (user.demo01/autoinc "o" :order/number)})
+(def ptx1 '#{(user.demo02/enumerate [:db/id "o"] [[:db/id "l0"] [:db/id "l1"]])})
+
+(d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})
+```
+
+A speculative ptx transaction binds its tempids to entity ids.  Subsequent tx-fns need them.
+
+- an **lrtid** `[:db/id "tempid"]` in ptx-fn arguments is replaced by the tempid's entity id, however deeply nested
+- if unknown to earlier ptxs the lrtid is replaced by the bare tempid string
+- only list-form tx-fn arguments are translated
+
+<!-- ~1.25 min; leave by ~21:15. -->
+<!-- tempids are bound to either persistent or speculative eids depending on complex unification logic -->
+<!-- tempid bindings are needed to query -->
+<!-- B1: the composer knows which arguments are tempids, so the composer marks them -->
+<!-- B1: "lookup-ref tempid" -->
+<!-- B1: if asked about maps: {:db/id "o"} in an argument is left alone, even though its entry looks like an lrtid because of map context -->
+<!-- B1: a map can carry an lrtid as a value: {:db/id [:db/id "o"]} resolves -->
+<!-- B1: if asked about pull patterns: [:db/id :order/number] is left alone; only a string after :db/id makes an lrtid -->
+<!-- B2: the ptx-fn then gets an ordinary tempid, as in plain tx-data -->
+<!-- B3: an lrtid in literal tx-data or a vector-form call reaches Datomic, which rejects it: a misplaced lrtid fails loudly -->
+<!-- B3: list vs. vector form comes shortly, on "Juxt-wise and comp-wise composition" and "List form vs. vector form" -->
+
+---
+
+<!-- _class: top -->
+
+## Speculative eids out
+
+```clojure
+(def ptx0 '#{{:db/id "o" :order/customer "Globex"
+              :order/lines [{:db/id "l0" :line/part "B"} {:db/id "l1" :line/part "C"}]}
+             (user.demo01/autoinc "o" :order/number)})
+(def ptx1 '#{(user.demo02/enumerate [:db/id "o"] [[:db/id "l0"] [:db/id "l1"]])})
+
+(d/transact conn {:tx-data [(list 'com.recbus.ptx/| ptx0 ptx1)]})
+```
+
+A tx-fn can emit speculative eids — but they have only a transient existence and must be converted back to tempids.  From the output of `enumerate`:
+
+`{:db/id 87960930222165 :line/number 1 :line/order+number [1043 1]}`
+
+* speculative eids of **new** entities are mapped back to tempids → `"l0"`
+* **pre-existing** eids are left alone (`:db/cas` needs them)
+
+<!-- ~5 min: ~1.25 on the slide, ~3.75 in the demo; leave by ~26:15. -->
+<!-- Gradual reveal: advance once per bullet. -->
+<!-- they came in via lrtids -->
+<!-- B1: each replay gives a new entity's tempid a new speculative eid, so only the tempid is stable -->
+<!-- B2: upsert targets too; backup "`:db/cas` and upserts" if asked -->
+<!-- B1: the walk is structure-blind; a false match becomes a tempid string where Datomic expects a typed value, and is rejected -->
+<!-- B1: backup "The structure-blind walk" if asked -->
+<!-- Demo: switch to Emacs, dev/user/demo04.clj. -->
+<!-- Form 2 is the highlight. -->
+<!-- Form 3: the order from the start again, with the unchanged enumerate. -->
+<!-- Form 4: point at ::ptx-index 1 in the error. -->
+<!-- Back to the slides. -->
 
 ---
 
 ## Juxt-wise and comp-wise composition
 
-* a ptx is a **set**: its elements compose **juxt-wise** (same db, no order)
-* successive ptxs compose **comp-wise**: each sees the effects of the ones before
-* a **list** with a qualified symbol is a ptx-fn invocation: `(f db & args)`, the classic tx-fn signature
-* ptx-fns are called by ptx itself: only `|` needs to be allow-listed; a **vector** invocation still goes to Datomic
+* a ptx is a **set**: its elements compose _juxt-wise_ (same db, no order)
+* successive ptxs compose _comp-wise_: each sees the effects of the ones before
+* lists are evaluated by ptx while vectors are passed through to Datomic for evaluation
 
-<!-- ~1 min. -->
-<!-- A set composes juxt-wise, like Datomic; the argument list of | composes comp-wise, the new thing. -->
-<!-- Classic tx-fns are ptx-fns: there's no new API to learn. -->
+<!-- ~1.25 min; leave by ~27:30. -->
+<!-- Gradual reveal: advance once per bullet. -->
+<!-- B1: what Datomic already does -->
+<!-- B2: the argument list of | is the new thing -->
+<!-- B3: a list's fn gets the speculative db first, the classic (f db & args) signature: classic tx-fns are ptx-fns, with no new API to learn or function to write -->
 
 ---
 
@@ -271,67 +385,11 @@ Inside ptx data, the form decides who calls the function:
 | calls | once | every replay from its ptx on, and at commit |
 | Cloud `:allow` | not consulted | enforced |
 
-<!-- ~1 min. -->
+<!-- ~1.25 min; leave by ~28:45. -->
 <!-- Pays off the note on "Transaction functions are powerful": that's why Part One wrote vectors. -->
 <!-- Don't read the table; pick two rows (database, calls). -->
+<!-- The same function works either way. -->
 <!-- Takeaway: lists by default; vectors for logic that must see only committed state. -->
-<!-- The same function works either way; the form decides how it runs. -->
-
----
-
-## Referring to earlier entities: lrtids
-
-The speculative db has entity ids, not tempids:
-
-```clojure
-#{(user.demo02/enumerate [:db/id "o"] [[:db/id "l0"] [:db/id "l1"]])}
-```
-
-- an **lrtid** `[:db/id "tempid"]` in ptx-fn arguments is replaced by the tempid's speculative entity id, however deeply nested
-- unknown to earlier ptxs → the bare tempid
-- only in list-form arguments: Datomic doesn't know lrtids (rejected in literal tx-data, passed as is to vector-form calls)
-
-<!-- ~4 min: ~1 on the slide, ~3 in the demo. -->
-<!-- Why they're needed: the speculative db has entity ids, tempids are just strings. -->
-<!-- The composer knows which arguments are tempids, so the composer marks them. -->
-<!-- If asked: :db/id entries of map arguments are left alone, and only string tempids qualify, so pull patterns survive. -->
-<!-- Demo: switch to Emacs, dev/user/demo04.clj. -->
-<!-- ptx0 and ptx1 are the ones on "ptx: the model". -->
-<!-- Form 2 is the highlight. -->
-<!-- Form 3: the order from the start again, with the unchanged enumerate. -->
-<!-- Form 4: point at ::ptx-index 1 in the error. -->
-<!-- Back to the slides. -->
-
----
-
-## How it works
-
-For each ptx *n*:
-
-1. expand ptx *n* against the current speculative db
-2. **replay**: `d/with` the original db + tx-data of ptxs 0…*n*, as **one** transaction
-3. the result is the speculative db for ptx *n+1*
-
-The final tx-data is exactly what was replayed last.
-
-<!-- ~1 min. -->
-<!-- Each step is a d/with of everything so far against the ORIGINAL db: a replay, not a chain. -->
-<!-- If asked why not apply each ptx to the previous step's db: backup slide "Why replay, not sequential application?". -->
-
----
-
-## Speculative eids out
-
-`enumerate` emits the speculative eids it received:
-`{:db/id 87960930222165 :line/number 1 :line/order+number [1043 1]}`
-
-* speculative eids of **new** entities are mapped back to tempids → `"l0"`
-* **pre-existing** eids are left alone (`:db/cas` needs them)
-* the walk is structure-blind; a false match becomes a tempid string where Datomic expects a typed value, and is rejected
-
-<!-- ~1 min. -->
-<!-- enumerate received entity ids via lrtids and emits entity ids; ptx maps new entities' ids back to "l0" and "l1". -->
-<!-- Existing entities keep their ids (:db/cas needs them; backup slide if asked). -->
 
 ---
 
@@ -343,11 +401,17 @@ The final tx-data is exactly what was replayed last.
 * a list with a qualified symbol head is always a ptx-fn invocation
 * the allow-list doesn't cover list-form calls: pass `|` only trusted ptx-data
 
-<!-- ~1 min. -->
-<!-- Make the trust point clearly for Cloud users: | will call any qualified symbol in a list. -->
-<!-- End of Part Two and of the talk (~21.5 min). -->
+<!-- ~1.25 min; leave by ~30:00. -->
+<!-- Gradual reveal: advance once per bullet. -->
+<!-- B1: the index is the ptx's position in the argument list of | -->
+<!-- B2: real transactions have a handful of ptxs -->
+<!-- B3: a map without :db/id has no tempid for an lrtid to name; it fails with :db.error/invalid-entity-id -->
+<!-- B5: make this clear for Cloud users: | calls any qualified symbol in a list -->
+<!-- End of Part Two and of the talk (~30:00). -->
 
 ---
+
+<!-- _paginate: false -->
 
 # Questions?
 
@@ -361,7 +425,7 @@ cch1@hapgood.com
 
 <!-- All quotes from Victor Frankenstein, in Mary Shelley's _Frankenstein_ -->
 
-<!-- ~8 min. -->
+<!-- ~10 min of Q&A; until ~40:00. -->
 <!-- teaser -->
 <!-- The next slide indexes the backup slides: :db/cas and upserts, the structure-blind walk, environments, why replay. -->
 <!-- The README covers list vs. vector form and lrtid rules in depth. -->
@@ -385,7 +449,7 @@ cch1@hapgood.com
 - so `:db/cas` on an upserting tempid fails; on the eid it works
 - hence ptx leaves pre-existing eids (and upsert targets) unmapped
 
-<!-- If asked why existing entities keep their speculative ids. -->
+<!-- If asked why existing entities (including upsert targets) keep their persistent eids. -->
 
 ---
 
